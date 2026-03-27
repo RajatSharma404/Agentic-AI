@@ -3,126 +3,216 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Job Hunting Agentic AI</title>
-    <meta name="description" content="Fully local Agentic AI for Job Hunting. Runs 100% on your machine." />
+    <title>Job Hunt AI — Career Command Center</title>
+    <meta name="description" content="Retro Agentic AI for Job Hunting. Runs 100% on your machine." />
     <link rel="stylesheet" href="style.css" />
-    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/styles/github-dark.min.css" />
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=VT323&family=Press+Start+2P&family=Share+Tech+Mono&display=swap" rel="stylesheet">
     <script src="https://cdnjs.cloudflare.com/ajax/libs/marked/9.1.6/marked.min.js"></script>
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/highlight.min.js"></script>
   </head>
   <body>
-    <aside class="sidebar">
-      <div class="sidebar-top">
-        <button id="new-chat-btn" class="new-chat-btn">+ New Chat</button>
-      </div>
-      <div class="sidebar-nav">
-        <button id="nav-chat" class="nav-btn active">💬 Chat</button>
-        <button id="nav-jobs" class="nav-btn">💼 Job Tracker</button>
-        <button id="nav-profile" class="nav-btn">👤 Profile</button>
-      </div>
-      <div id="conversation-list" class="conversation-list"></div>
-    </aside>
+    <!-- Marble Overlay -->
+    <div class="marble-overlay"></div>
 
-    <div class="app-shell">
-      <header class="header">
-        <div class="title-wrap">
-          <h1>🤖 Job Hunting AI</h1>
-        </div>
-        <div class="header-controls">
-          <label for="model-select" class="model-label">Model</label>
-          <select id="model-select" class="model-select"></select>
-          <div class="status-wrap">
-            <span id="status-dot" class="status-dot"></span>
-            <span id="status-text">Local</span>
-          </div>
-        </div>
-      </header>
-
-      <main id="chat-container" class="chat-container view-section active-view">
-        <div id="empty-state" class="empty-state">
-          <div class="empty-icon">🤖</div>
-          <h2>Job Hunting Agentic AI</h2>
-          <p>Your local career strategist. I can find jobs, tailor resumes, and manage your applications.</p>
-          <div class="empty-chips">
-            <button class="chip" onclick="fillExample('Find 3 remote senior frontend developer roles.')">🔍 Find remote frontend roles</button>
-            <button class="chip" onclick="fillExample('What are the top skills needed for AI engineers right now?')">📈 Market intelligence</button>
-            <button class="chip" onclick="fillExample('Update my profile to say I am looking for full stack roles.')">👤 Update my profile</button>
-            <button class="chip" onclick="fillExample('Draft a cover letter for the OpenAI job I saved.')">✉️ Draft a cover letter</button>
-          </div>
-        </div>
-      </main>
-
-      <main id="jobs-container" class="jobs-container view-section hidden">
-        <div class="jobs-header">
-          <h2>Application Pipeline</h2>
-          <button id="refresh-jobs-btn" class="action-btn">🔄 Refresh</button>
-        </div>
-        <div class="jobs-board">
-          <table class="jobs-table">
-            <thead>
-              <tr>
-                <th>Company</th>
-                <th>Role</th>
-                <th>Status</th>
-                <th>Source</th>
-              </tr>
-            </thead>
-            <tbody id="jobs-tbody">
-              <!-- Jobs will be loaded here -->
-            </tbody>
-          </table>
-        </div>
-      </main>
-
-      <main id="profile-container" class="profile-container view-section hidden">
-        <div class="profile-header">
-          <h2>User Profile</h2>
-          <button id="save-profile-btn" class="action-btn">💾 Save Changes</button>
-        </div>
-        <div class="profile-form">
-          <div class="form-group">
-            <label>Name</label>
-            <input type="text" id="prof-name" />
-          </div>
-          <div class="form-group">
-            <label>Email</label>
-            <input type="text" id="prof-email" />
-          </div>
-          <div class="form-group">
-            <label>Headline</label>
-            <input type="text" id="prof-headline" />
-          </div>
-          <div class="form-group">
-            <label>Desired Roles (comma separated)</label>
-            <input type="text" id="prof-roles" />
-          </div>
-          <div class="form-group">
-            <label>Desired Locations (comma separated)</label>
-            <input type="text" id="prof-locations" />
-          </div>
-        </div>
-      </main>
-
-      <footer id="chat-footer" class="input-footer">
-        <div class="input-wrap">
-          <textarea
-            id="message-input"
-            placeholder="Message your career agent... (Enter to send, Shift+Enter for new line)"
-            rows="1"
-          ></textarea>
-          <button id="send-btn" title="Send message">
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
-              <line x1="22" y1="2" x2="11" y2="13"></line>
-              <polygon points="22 2 15 22 11 13 2 9 22 2"></polygon>
-            </svg>
-          </button>
-        </div>
-        <div id="loading-indicator" class="loading hidden">
-          <span></span><span></span><span></span>
-          <span class="loading-text">Agent is thinking…</span>
-        </div>
-      </footer>
+    <!-- Global Notification Toast -->
+    <div id="toast" class="toast hidden">
+      <span id="toast-icon">📋</span>
+      <span id="toast-msg">Notification</span>
     </div>
+
+    <!-- Status Animation Overlay (Applied, Selected, Rejected) -->
+    <div id="status-overlay" class="status-overlay hidden">
+      <div id="status-overlay-content"></div>
+    </div>
+
+    <div class="desktop">
+
+      <!-- ══════════════ TASKBAR ══════════════ -->
+      <div class="taskbar">
+        <div class="taskbar-start">
+          <button class="start-btn retro-btn" id="start-btn">
+            <span>🤖</span> CAREER.EXE
+          </button>
+          <div id="start-menu" class="start-menu hidden">
+            <div class="start-menu-item" onclick="switchView('chat')">💬 Chat Agent</div>
+            <div class="start-menu-item" onclick="switchView('jobs')">💼 Job Tracker</div>
+            <div class="start-menu-item" onclick="switchView('profile')">👤 My Profile</div>
+            <div class="start-menu-divider"></div>
+            <div class="start-menu-item" onclick="clearChat()">🗑️ New Session</div>
+          </div>
+        </div>
+        <div class="taskbar-tabs">
+          <button class="taskbar-tab active" id="tab-chat" onclick="switchView('chat')">💬 Chat</button>
+          <button class="taskbar-tab" id="tab-jobs" onclick="switchView('jobs')">💼 Jobs</button>
+          <button class="taskbar-tab" id="tab-profile" onclick="switchView('profile')">👤 Profile</button>
+        </div>
+        <div class="taskbar-clock">
+          <div class="ollama-status">
+            <span id="status-dot" class="status-dot"></span>
+            <span id="status-text">LOCAL</span>
+          </div>
+          <div id="clock">00:00</div>
+        </div>
+      </div>
+
+      <!-- ══════════════ MAIN WORKSPACE ══════════════ -->
+      <div class="workspace">
+
+        <!-- ────────────── CHAT WINDOW ────────────── -->
+        <div id="view-chat" class="window view-section active-view" style="width:72%; min-width: 500px;">
+          <div class="title-bar">
+            <div class="title-bar-text">💬 Agent Terminal — Career Strategist v1.0</div>
+            <div class="title-bar-controls">
+              <button class="win-btn">_</button>
+              <button class="win-btn">□</button>
+              <button class="win-btn" onclick="clearChat()">✕</button>
+            </div>
+          </div>
+          <div class="window-body">
+            <!-- Model / Sidebar row -->
+            <div class="toolbar-row">
+              <label class="retro-label">MODEL:</label>
+              <select id="model-select" class="retro-select"></select>
+              <button class="retro-btn sm-btn" id="new-chat-btn">+ NEW</button>
+            </div>
+
+            <!-- Chat messages -->
+            <div id="chat-container" class="chat-area">
+              <div id="empty-state" class="empty-state">
+                <div class="pixel-art-bot">🤖</div>
+                <p class="retro-title">CAREER.EXE LOADED</p>
+                <p class="retro-sub">Your local AI Career Strategist is ready. What's your next move?</p>
+                <div class="chip-grid">
+                  <button class="chip" onclick="fillExample('Find 3 remote senior frontend developer roles and save them.')">🔍 FIND JOBS</button>
+                  <button class="chip" onclick="fillExample('What top skills do AI engineers need right now?')">📈 MARKET INTEL</button>
+                  <button class="chip" onclick="fillExample('Show me my profile and what roles I am targeting.')">👤 MY PROFILE</button>
+                  <button class="chip" onclick="fillExample('Write a cold email to send to a hiring manager at Google.')">✉️ COLD EMAIL</button>
+                </div>
+              </div>
+            </div>
+
+            <!-- Loading bar -->
+            <div id="loading-indicator" class="loading-bar hidden">
+              <div class="loading-bar-label">
+                <span class="blink">█</span> AGENT PROCESSING...
+                <span class="blink">█</span>
+              </div>
+              <div class="progress-track"><div id="progress-fill" class="progress-fill"></div></div>
+            </div>
+
+            <!-- Input area -->
+            <div class="input-row">
+              <textarea
+                id="message-input"
+                class="retro-input"
+                placeholder="C:\CAREER> type your command here..."
+                rows="2"
+              ></textarea>
+              <button id="send-btn" class="retro-btn send-btn">SEND ▶</button>
+            </div>
+
+          </div><!-- /window-body -->
+        </div><!-- /chat window -->
+
+        <!-- ────────────── SIDEBAR WINDOWS ────────────── -->
+        <div class="sidebar-panel">
+
+          <!-- Conversation List -->
+          <div class="window sidebar-window" id="conv-window">
+            <div class="title-bar sm">
+              <div class="title-bar-text">📂 Sessions</div>
+            </div>
+            <div class="window-body compact">
+              <div id="conversation-list" class="conversation-list"></div>
+            </div>
+          </div>
+
+        </div>
+
+      </div><!-- /workspace -->
+
+      <!-- ════════ JOBS VIEW (Full screen window) ════════ -->
+      <div id="view-jobs" class="window fullscreen-window view-section hidden">
+        <div class="title-bar">
+          <div class="title-bar-text">💼 JOB TRACKER — Application Pipeline</div>
+          <div class="title-bar-controls">
+            <button class="win-btn" onclick="loadJobs()">↺</button>
+            <button class="win-btn" onclick="switchView('chat')">✕</button>
+          </div>
+        </div>
+        <div class="window-body">
+          <div class="jobs-toolbar">
+            <button class="retro-btn" onclick="loadJobs()">🔄 REFRESH</button>
+            <span class="retro-label" id="jobs-count">0 JOBS TRACKED</span>
+          </div>
+          <div class="table-container">
+            <table class="retro-table">
+              <thead>
+                <tr>
+                  <th>COMPANY</th>
+                  <th>ROLE</th>
+                  <th>LOCATION</th>
+                  <th>STATUS</th>
+                  <th>ACTION</th>
+                </tr>
+              </thead>
+              <tbody id="jobs-tbody">
+                <tr><td colspan="5" class="table-empty">No jobs tracked yet. Ask the agent to find some!</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+      <!-- ════════ PROFILE VIEW ════════ -->
+      <div id="view-profile" class="window fullscreen-window view-section hidden">
+        <div class="title-bar">
+          <div class="title-bar-text">👤 MY PROFILE — Career Settings</div>
+          <div class="title-bar-controls">
+            <button class="win-btn" onclick="switchView('chat')">✕</button>
+          </div>
+        </div>
+        <div class="window-body profile-body">
+          <div class="profile-grid">
+            <div class="profile-section">
+              <div class="section-label">IDENTITY.DAT</div>
+              <div class="field-group">
+                <label class="retro-label">NAME:</label>
+                <input type="text" id="prof-name" class="retro-input-field" placeholder="John Doe" />
+              </div>
+              <div class="field-group">
+                <label class="retro-label">EMAIL:</label>
+                <input type="text" id="prof-email" class="retro-input-field" placeholder="john@example.com" />
+              </div>
+              <div class="field-group">
+                <label class="retro-label">HEADLINE:</label>
+                <input type="text" id="prof-headline" class="retro-input-field" placeholder="Senior Frontend Engineer" />
+              </div>
+            </div>
+            <div class="profile-section">
+              <div class="section-label">PREFERENCES.CFG</div>
+              <div class="field-group">
+                <label class="retro-label">TARGET ROLES:</label>
+                <input type="text" id="prof-roles" class="retro-input-field" placeholder="Frontend, Full Stack, React" />
+              </div>
+              <div class="field-group">
+                <label class="retro-label">LOCATIONS:</label>
+                <input type="text" id="prof-locations" class="retro-input-field" placeholder="Remote, Bangalore, NYC" />
+              </div>
+              <div class="field-group">
+                <label class="retro-label">GITHUB:</label>
+                <input type="text" id="prof-github" class="retro-input-field" placeholder="https://github.com/..." />
+              </div>
+            </div>
+          </div>
+          <div class="profile-actions">
+            <button id="save-profile-btn" class="retro-btn large-btn">💾 SAVE PROFILE</button>
+          </div>
+        </div>
+      </div>
+
+    </div><!-- /desktop -->
 
     <script src="app.js"></script>
   </body>

@@ -1,371 +1,394 @@
-const API_BASE =
-  window.location.protocol === "file:" ? "http://localhost:8000" : "";
+/* ═══════════════════════════════════════════════════════════
+   RETRO BRUTALIST JOB HUNT AI — app.js
+   Wires the Windows 95 UI to the FastAPI backend
+   ═══════════════════════════════════════════════════════════ */
 
-const chatContainer = document.getElementById("chat-container");
-const emptyState = document.getElementById("empty-state");
-const inputEl = document.getElementById("message-input");
-const sendBtn = document.getElementById("send-btn");
-const loadingEl = document.getElementById("loading-indicator");
-const newChatBtn = document.getElementById("new-chat-btn");
-const conversationListEl = document.getElementById("conversation-list");
-const statusDotEl = document.getElementById("status-dot");
-const statusTextEl = document.getElementById("status-text");
-const modelSelectEl = document.getElementById("model-select");
-const navChatBtn = document.getElementById("nav-chat");
-const navJobsBtn = document.getElementById("nav-jobs");
-const navProfileBtn = document.getElementById("nav-profile");
-const chatSection = document.getElementById("chat-container");
-const jobsSection = document.getElementById("jobs-container");
-const profileSection = document.getElementById("profile-container");
-const chatFooter = document.getElementById("chat-footer");
+const API_BASE = window.location.protocol === "file:" ? "http://localhost:8000" : "";
 
-const jobsTbody = document.getElementById("jobs-tbody");
-const refreshJobsBtn = document.getElementById("refresh-jobs-btn");
-const saveProfileBtn = document.getElementById("save-profile-btn");
+// ─── DOM refs ───────────────────────────────────────────────
+const chatArea        = document.getElementById("chat-container");
+const emptyState      = document.getElementById("empty-state");
+const inputEl         = document.getElementById("message-input");
+const sendBtn         = document.getElementById("send-btn");
+const loadingEl       = document.getElementById("loading-indicator");
+const progressFill    = document.getElementById("progress-fill");
+const newChatBtn      = document.getElementById("new-chat-btn");
+const convListEl      = document.getElementById("conversation-list");
+const statusDot       = document.getElementById("status-dot");
+const statusText      = document.getElementById("status-text");
+const modelSelect     = document.getElementById("model-select");
+const startBtn        = document.getElementById("start-btn");
+const startMenu       = document.getElementById("start-menu");
+const clockEl         = document.getElementById("clock");
+const toast           = document.getElementById("toast");
+const toastIcon       = document.getElementById("toast-icon");
+const toastMsg        = document.getElementById("toast-msg");
+const statusOverlay   = document.getElementById("status-overlay");
+const statusOvContent = document.getElementById("status-overlay-content");
+const jobsTbody       = document.getElementById("jobs-tbody");
+const saveProfileBtn  = document.getElementById("save-profile-btn");
 
+// ─── State ──────────────────────────────────────────────────
 let history = [];
 let currentConversationId = null;
-let activeConversationId = null;
+let activeConversationId  = null;
 let isLoading = false;
 let messageCount = 0;
+let toastTimer = null;
 
-// Configure marked for GitHub-Flavored Markdown
+// Configure marked
 marked.use({ gfm: true, breaks: true });
 
-// ─── State helpers ───────────────────────────────────────────────────────────
-
-function setLoading(value) {
-  isLoading = value;
-  sendBtn.disabled = value;
-  loadingEl.classList.toggle("hidden", !value);
+// ═══════════════════════════════════════════
+// CLOCK
+// ═══════════════════════════════════════════
+function updateClock() {
+  const now = new Date();
+  const h = String(now.getHours()).padStart(2, "0");
+  const m = String(now.getMinutes()).padStart(2, "0");
+  clockEl.textContent = `${h}:${m}`;
 }
+updateClock();
+setInterval(updateClock, 15000);
 
-function updateEmptyState() {
-  const hasMessages = messageCount > 0;
-  emptyState.style.display = hasMessages ? "none" : "flex";
-}
+// ═══════════════════════════════════════════
+// START MENU
+// ═══════════════════════════════════════════
+startBtn.addEventListener("click", (e) => {
+  e.stopPropagation();
+  startMenu.classList.toggle("hidden");
+});
 
-function setActiveConversation(id) {
-  activeConversationId = id;
-  document.querySelectorAll(".conversation-item").forEach((btn) => {
-    btn.classList.toggle("active", String(btn.dataset.id) === String(id));
+document.addEventListener("click", () => startMenu.classList.add("hidden"));
+
+// ═══════════════════════════════════════════
+// VIEW SWITCHING
+// ═══════════════════════════════════════════
+function switchView(view) {
+  ["chat", "jobs", "profile"].forEach(v => {
+    document.getElementById(`view-${v}`)?.classList.add("hidden");
+    document.getElementById(`tab-${v}`)?.classList.remove("active");
   });
+
+  document.getElementById(`view-${view}`)?.classList.remove("hidden");
+  document.getElementById(`tab-${view}`)?.classList.add("active");
+
+  const footer = document.getElementById("chat-footer");
+
+  if (view === "chat") {
+    chatArea.closest(".window")?.classList.add("active-view");
+    document.querySelector(".workspace")?.classList.remove("hidden");
+  } else if (view === "jobs") {
+    loadJobs();
+  } else if (view === "profile") {
+    loadProfile();
+  }
+
+  startMenu.classList.add("hidden");
 }
 
-// ─── Utilities ───────────────────────────────────────────────────────────────
+// Taskbar tab wiring
+["chat", "jobs", "profile"].forEach(v => {
+  document.getElementById(`tab-${v}`)?.addEventListener("click", () => switchView(v));
+});
 
-function escapeHtml(value) {
-  return String(value)
-    .replaceAll("&", "&amp;")
-    .replaceAll("<", "&lt;")
-    .replaceAll(">", "&gt;")
-    .replaceAll('"', "&quot;")
-    .replaceAll("'", "&#39;");
+// ═══════════════════════════════════════════
+// TOAST NOTIFICATION
+// ═══════════════════════════════════════════
+function showToast(icon, msg, duration = 3000) {
+  toastIcon.textContent = icon;
+  toastMsg.textContent = msg;
+  toast.classList.remove("hidden");
+  if (toastTimer) clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => toast.classList.add("hidden"), duration);
+}
+
+// ═══════════════════════════════════════════
+// STATUS OVERLAY ANIMATION
+// ═══════════════════════════════════════════
+const STATUS_OVERLAYS = {
+  posted:    { cls: "overlay-posted",   html: "📋 JOB SAVED!<br><small>Added to your tracker</small>",      duration: 2000 },
+  applied:   { cls: "overlay-applied",  html: "📬 APPLICATION SENT!<br><small>Uploading to server...</small>", duration: 2200 },
+  selected:  { cls: "overlay-selected", html: "🎉 OFFER RECEIVED!<br><small>CONGRATULATIONS!</small>",         duration: 3000 },
+  rejected:  { cls: "overlay-rejected", html: "❌ REJECTED<br><small>Don't give up — next one!</small>",       duration: 2000 },
+  interview: { cls: "overlay-posted",   html: "📅 INTERVIEW SCHEDULED<br><small>Go get 'em!</small>",          duration: 2000 },
+};
+
+function triggerStatusAnimation(type) {
+  const cfg = STATUS_OVERLAYS[type];
+  if (!cfg) return;
+
+  statusOvContent.className = cfg.cls;
+  statusOvContent.innerHTML = cfg.html;
+  statusOverlay.classList.remove("hidden");
+
+  setTimeout(() => statusOverlay.classList.add("hidden"), cfg.duration + 200);
+  showToast(cfg.html.substring(0, 2), type.toUpperCase() + " status updated!");
+}
+
+// ═══════════════════════════════════════════
+// LOADING STATE
+// ═══════════════════════════════════════════
+function setLoading(val) {
+  isLoading = val;
+  sendBtn.disabled = val;
+  loadingEl.classList.toggle("hidden", !val);
+}
+
+// ═══════════════════════════════════════════
+// MESSAGE RENDERING
+// ═══════════════════════════════════════════
+function escapeHtml(v) {
+  return String(v)
+    .replaceAll("&", "&amp;").replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;").replaceAll('"', "&quot;").replaceAll("'", "&#39;");
 }
 
 function renderMarkdown(text) {
-  try {
-    return marked.parse(text);
-  } catch {
-    return `<p>${escapeHtml(text)}</p>`;
-  }
+  try { return marked.parse(text); }
+  catch { return `<p>${escapeHtml(text)}</p>`; }
 }
 
-function highlightCodeBlocks(container) {
-  container.querySelectorAll("pre code").forEach((block) => {
-    hljs.highlightElement(block);
-  });
-}
-
-function autoScroll() {
-  chatContainer.scrollTop = chatContainer.scrollHeight;
-}
-
-function autoResizeTextarea() {
-  inputEl.style.height = "auto";
-  inputEl.style.height = Math.min(inputEl.scrollHeight, 180) + "px";
-}
-
-// ─── Message rendering ───────────────────────────────────────────────────────
+function autoScroll() { chatArea.scrollTop = chatArea.scrollHeight; }
 
 function addMessage(role, text) {
-  // Hide empty state on first message
   emptyState.style.display = "none";
   messageCount++;
 
-  const el = document.createElement("div");
-  el.className = `message ${role}`;
+  const msgEl = document.createElement("div");
+  msgEl.className = `message ${role}`;
 
-  const content = document.createElement("div");
-  content.className = "message-content";
+  const prefix = document.createElement("div");
+  prefix.className = "msg-prefix";
+  prefix.textContent = role === "user" ? "YOU >" : "AGENT.EXE >";
+
+  const bubble = document.createElement("div");
+  bubble.className = "bubble";
 
   if (role === "assistant") {
-    content.innerHTML = renderMarkdown(text);
-    highlightCodeBlocks(content);
-  } else {
-    // User messages: plain text (pre-wrap handled by CSS)
-    content.textContent = text;
-  }
-
-  el.appendChild(content);
-
-  // Copy button for assistant messages
-  if (role === "assistant") {
+    bubble.innerHTML = renderMarkdown(text);
+    // Copy button
     const copyBtn = document.createElement("button");
     copyBtn.className = "copy-btn";
-    copyBtn.textContent = "Copy";
-    copyBtn.addEventListener("click", async () => {
+    copyBtn.textContent = "COPY";
+    copyBtn.onclick = async () => {
       try {
         await navigator.clipboard.writeText(text);
-        copyBtn.textContent = "Copied ✓";
-        setTimeout(() => {
-          copyBtn.textContent = "Copy";
-        }, 1500);
-      } catch {
-        copyBtn.textContent = "Failed";
-      }
-    });
-    el.appendChild(copyBtn);
+        copyBtn.textContent = "OK ✓";
+        setTimeout(() => { copyBtn.textContent = "COPY"; }, 1500);
+      } catch { copyBtn.textContent = "FAIL"; }
+    };
+    bubble.appendChild(copyBtn);
+  } else {
+    bubble.textContent = text;
   }
 
-  chatContainer.appendChild(el);
+  msgEl.appendChild(prefix);
+  msgEl.appendChild(bubble);
+  chatArea.appendChild(msgEl);
   autoScroll();
-  return el;
+  return msgEl;
 }
 
 function addToolStep(step) {
   const icons = {
-    search_web: "🔍",
-    run_code: "🐍",
-    read_file: "📄",
-    write_file: "✏️",
-    list_files: "📁",
-    get_system_info: "💻",
+    search_web: "🔍", run_code: "🐍", read_file: "📄",
+    write_file: "✏️", list_files: "📁", get_system_info: "💻",
+    get_profile: "👤", save_job: "💾",
   };
-  const icon = icons[step.tool] || "🔧";
+  const icon = icons[step.tool] || "⚙️";
 
   const card = document.createElement("details");
   card.className = "tool-step";
 
   const summary = document.createElement("summary");
-  summary.innerHTML = `<span class="tool-icon">${icon}</span> <span class="tool-name">${escapeHtml(step.tool)}</span>`;
+  summary.innerHTML = `${icon} TOOL: ${escapeHtml(step.tool)}&nbsp;&nbsp;▼`;
+  card.appendChild(summary);
 
   const body = document.createElement("div");
   body.className = "tool-body";
-
-  const inputSection = document.createElement("div");
-  inputSection.className = "tool-section";
-  inputSection.innerHTML = `<span class="tool-label">Input</span><pre>${escapeHtml(step.input)}</pre>`;
-
-  const resultSection = document.createElement("div");
-  resultSection.className = "tool-section";
-  resultSection.innerHTML = `<span class="tool-label">Result</span><pre>${escapeHtml(step.result)}</pre>`;
-
-  body.appendChild(inputSection);
-  body.appendChild(resultSection);
-  card.appendChild(summary);
+  body.innerHTML = `
+    <span class="tool-label">INPUT:</span>
+    <pre>${escapeHtml(step.input)}</pre>
+    <span class="tool-label">RESULT:</span>
+    <pre>${escapeHtml(step.result)}</pre>
+  `;
   card.appendChild(body);
-  chatContainer.appendChild(card);
+  chatArea.appendChild(card);
+
+  // Trigger "posted" animation when a job is saved
+  if (step.tool === "save_job" && step.result.startsWith("Success")) {
+    triggerStatusAnimation("posted");
+  }
+
   autoScroll();
 }
 
-// ─── Animated assistant response ─────────────────────────────────────────────
-
-async function animateAssistantMessage(targetEl, fullText) {
-  const contentEl = targetEl.querySelector(".message-content");
-  const speed = 6;
+// Animated typing effect for assistant
+async function animateAssistantMessage(el, fullText) {
+  const bubble = el.querySelector(".bubble");
   let rendered = "";
-
-  for (let i = 0; i < fullText.length; i += 1) {
+  for (let i = 0; i < fullText.length; i++) {
     rendered += fullText[i];
-    // Re-render markdown every 5 chars to avoid excessive DOM thrash
-    if (i % 5 === 0 || i === fullText.length - 1) {
-      contentEl.innerHTML = renderMarkdown(rendered);
+    if (i % 6 === 0 || i === fullText.length - 1) {
+      bubble.innerHTML = renderMarkdown(rendered);
     }
-    if (i % 3 === 0) {
-      await new Promise((resolve) => setTimeout(resolve, speed));
+    if (i % 4 === 0) {
+      await new Promise(r => setTimeout(r, 7));
       autoScroll();
     }
   }
-
-  // Final render with full markdown + syntax highlighting
-  contentEl.innerHTML = renderMarkdown(fullText);
-  highlightCodeBlocks(contentEl);
+  bubble.innerHTML = renderMarkdown(fullText);
   autoScroll();
 }
 
-// ─── Chat management ─────────────────────────────────────────────────────────
-
+// ═══════════════════════════════════════════
+// CHAT MANAGEMENT
+// ═══════════════════════════════════════════
 function clearChat() {
   history = [];
   currentConversationId = null;
   messageCount = 0;
-  // Remove all message and tool-step elements, keep the empty state div
-  chatContainer
-    .querySelectorAll(".message, .tool-step")
-    .forEach((el) => el.remove());
+  chatArea.querySelectorAll(".message, .tool-step").forEach(el => el.remove());
+  emptyState.style.display = "flex";
   setActiveConversation(null);
-  updateEmptyState();
+  switchView("chat");
+}
+
+function setActiveConversation(id) {
+  activeConversationId = id;
+  document.querySelectorAll(".conversation-item").forEach(btn => {
+    btn.classList.toggle("active", String(btn.dataset.id) === String(id));
+  });
 }
 
 function getConversationTitle(messages) {
-  const firstUser = messages.find((m) => m.role === "user");
-  if (!firstUser) return "Untitled Chat";
-  return firstUser.content.slice(0, 42) || "Untitled Chat";
+  const first = messages.find(m => m.role === "user");
+  if (!first) return "Untitled";
+  return first.content.slice(0, 36) || "Untitled";
 }
 
-// ─── API: conversations ───────────────────────────────────────────────────────
-
+// ═══════════════════════════════════════════
+// API — CONVERSATIONS
+// ═══════════════════════════════════════════
 async function saveConversation() {
   try {
     if (!history.length) return;
-    const payload = {
-      title: getConversationTitle(history),
-      messages: history,
-    };
-
+    const payload = { title: getConversationTitle(history), messages: history };
     if (currentConversationId) {
       await fetch(`${API_BASE}/conversations/${currentConversationId}`, {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
+        method: "PUT", headers: { "Content-Type": "application/json" },
         body: JSON.stringify(payload),
       });
     } else {
       const res = await fetch(`${API_BASE}/conversations`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
+        method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify(payload),
       });
       const data = await res.json();
       currentConversationId = data.id;
-      activeConversationId = data.id;
+      activeConversationId  = data.id;
     }
-
     await loadConversations();
     setActiveConversation(currentConversationId);
-  } catch (err) {
-    console.error("Save conversation failed", err);
-  }
+  } catch (err) { console.error("Save failed", err); }
 }
 
 async function deleteConversation(id, event) {
   event.stopPropagation();
-  if (!confirm("Delete this conversation?")) return;
-  try {
-    await fetch(`${API_BASE}/conversations/${id}`, { method: "DELETE" });
-    if (currentConversationId === id) {
-      clearChat();
-    }
-    await loadConversations();
-  } catch (err) {
-    console.error("Delete conversation failed", err);
-  }
+  if (!confirm("Delete this session?")) return;
+  await fetch(`${API_BASE}/conversations/${id}`, { method: "DELETE" });
+  if (currentConversationId === id) clearChat();
+  await loadConversations();
 }
 
 async function loadConversations() {
   try {
-    const res = await fetch(`${API_BASE}/conversations`);
+    const res  = await fetch(`${API_BASE}/conversations`);
     const data = await res.json();
+    convListEl.innerHTML = "";
 
-    conversationListEl.innerHTML = "";
     for (const item of data) {
-      const wrapper = document.createElement("div");
-      wrapper.className = "conversation-item-wrap";
+      const wrap = document.createElement("div");
+      wrap.className = "conversation-item-wrap";
 
       const btn = document.createElement("button");
       btn.className = "conversation-item";
       btn.dataset.id = item.id;
-      if (String(item.id) === String(activeConversationId)) {
-        btn.classList.add("active");
-      }
+      if (String(item.id) === String(activeConversationId)) btn.classList.add("active");
       btn.textContent = item.title;
-      btn.addEventListener("click", () => loadConversation(item.id));
+      btn.onclick = () => loadConversation(item.id);
 
-      const delBtn = document.createElement("button");
-      delBtn.className = "conversation-delete";
-      delBtn.innerHTML = "&#215;";
-      delBtn.title = "Delete conversation";
-      delBtn.addEventListener("click", (e) => deleteConversation(item.id, e));
+      const del = document.createElement("button");
+      del.className = "conversation-delete";
+      del.innerHTML = "✕";
+      del.title = "Delete";
+      del.onclick = e => deleteConversation(item.id, e);
 
-      wrapper.appendChild(btn);
-      wrapper.appendChild(delBtn);
-      conversationListEl.appendChild(wrapper);
+      wrap.appendChild(btn);
+      wrap.appendChild(del);
+      convListEl.appendChild(wrap);
     }
-  } catch {
-    conversationListEl.innerHTML = "";
-  }
+  } catch { convListEl.innerHTML = ""; }
 }
 
 async function loadConversation(id) {
   try {
-    const res = await fetch(`${API_BASE}/conversations/${id}`);
+    const res  = await fetch(`${API_BASE}/conversations/${id}`);
     if (!res.ok) return;
     const data = await res.json();
-
     clearChat();
     currentConversationId = id;
     history = data.messages || [];
-
-    for (const msg of history) {
-      addMessage(msg.role, msg.content);
-    }
-
+    for (const msg of history) addMessage(msg.role, msg.content);
     setActiveConversation(id);
-    updateEmptyState();
-  } catch (err) {
-    console.error("Load conversation failed", err);
-  }
+    emptyState.style.display = "none";
+  } catch (err) { console.error("Load failed", err); }
 }
 
-// ─── API: health & models ─────────────────────────────────────────────────────
-
+// ═══════════════════════════════════════════
+// API — HEALTH & MODELS
+// ═══════════════════════════════════════════
 async function loadHealth() {
   try {
-    const res = await fetch(`${API_BASE}/health`);
+    const res  = await fetch(`${API_BASE}/health`);
     const data = await res.json();
-    const connected = data.ollama === "connected";
-    statusDotEl.classList.toggle("bad", !connected);
-    statusTextEl.textContent = connected ? "Local" : "Disconnected";
+    const ok   = data.ollama === "connected";
+    statusDot.classList.toggle("bad", !ok);
+    statusText.textContent = ok ? "LOCAL" : "OFFLINE";
   } catch {
-    statusDotEl.classList.add("bad");
-    statusTextEl.textContent = "Disconnected";
+    statusDot.classList.add("bad");
+    statusText.textContent = "OFFLINE";
   }
 }
 
 async function loadModels() {
   try {
-    const res = await fetch(`${API_BASE}/models`);
-    const data = await res.json();
-
-    modelSelectEl.innerHTML = "";
+    const res    = await fetch(`${API_BASE}/models`);
+    const data   = await res.json();
     const models = Array.isArray(data.models) ? data.models : [];
-
+    modelSelect.innerHTML = "";
     if (!models.length) {
-      const option = document.createElement("option");
-      option.textContent = "No local models";
-      modelSelectEl.appendChild(option);
+      const opt = document.createElement("option");
+      opt.textContent = "No local models";
+      modelSelect.appendChild(opt);
       return;
     }
-
-    for (const model of models) {
-      const option = document.createElement("option");
-      option.value = model.name;
-      option.textContent = model.name;
-      if (model.name === "qwen2.5-coder:7b") {
-        option.selected = true;
-      }
-      modelSelectEl.appendChild(option);
+    for (const m of models) {
+      const opt = document.createElement("option");
+      opt.value = m.name;
+      opt.textContent = m.name;
+      if (m.name === "qwen2.5-coder:7b") opt.selected = true;
+      modelSelect.appendChild(opt);
     }
   } catch {
-    modelSelectEl.innerHTML = "";
-    const option = document.createElement("option");
-    option.textContent = "Models unavailable";
-    modelSelectEl.appendChild(option);
+    modelSelect.innerHTML = "<option>Unavailable</option>";
   }
 }
 
-// ─── Send message ─────────────────────────────────────────────────────────────
-
+// ═══════════════════════════════════════════
+// SEND MESSAGE
+// ═══════════════════════════════════════════
 async function sendMessage() {
   const text = inputEl.value.trim();
   if (!text || isLoading) return;
@@ -380,27 +403,21 @@ async function sendMessage() {
     const res = await fetch(`${API_BASE}/chat`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        message: text,
-        history,
-        model: modelSelectEl.value,
-      }),
+      body: JSON.stringify({ message: text, history, model: modelSelect.value }),
     });
 
     if (!res.ok) {
-      const fallback = `Request failed with status ${res.status}`;
-      addMessage("assistant", fallback);
-      history.push({ role: "assistant", content: fallback });
+      const err = `ERROR ${res.status}: Request failed`;
+      addMessage("assistant", err);
+      history.push({ role: "assistant", content: err });
+      showToast("⚠️", `HTTP ${res.status} error from backend`);
       return;
     }
 
-    const data = await res.json();
+    const data  = await res.json();
     const steps = Array.isArray(data.steps) ? data.steps : [];
 
-    // Render tool step cards before the final answer
-    for (const step of steps) {
-      addToolStep(step);
-    }
+    for (const step of steps) addToolStep(step);
 
     const assistantEl = addMessage("assistant", "");
     await animateAssistantMessage(assistantEl, data.answer || "No response.");
@@ -408,150 +425,174 @@ async function sendMessage() {
 
     await saveConversation();
   } catch (err) {
-    const errorText = `Error: ${err.message || "Failed to reach backend"}`;
+    const errorText = `CONNECTION ERROR: ${err.message || "Backend unreachable"}`;
     addMessage("assistant", errorText);
     history.push({ role: "assistant", content: errorText });
+    showToast("🔌", "Backend connection failed");
   } finally {
     setLoading(false);
     autoScroll();
   }
 }
 
-// Fill example prompt from chips
 function fillExample(text) {
   inputEl.value = text;
   inputEl.focus();
-  autoResizeTextarea();
+  switchView("chat");
 }
 
-// ─── Event listeners ──────────────────────────────────────────────────────────
-
+// ─── Send on Enter ───
 sendBtn.addEventListener("click", sendMessage);
 newChatBtn.addEventListener("click", clearChat);
 
-inputEl.addEventListener("keydown", (event) => {
-  if (event.key === "Enter" && !event.shiftKey) {
-    event.preventDefault();
+inputEl.addEventListener("keydown", (e) => {
+  if (e.key === "Enter" && !e.shiftKey) {
+    e.preventDefault();
     sendMessage();
   }
 });
 
-inputEl.addEventListener("input", autoResizeTextarea);
+inputEl.addEventListener("input", () => {
+  inputEl.style.height = "auto";
+  inputEl.style.height = Math.min(inputEl.scrollHeight, 120) + "px";
+});
 
-// ─── UI Navigation ─────────────────────────────────────────────────────────────
-
-function switchView(view) {
-  [chatSection, jobsSection, profileSection].forEach(el => el.classList.add("hidden"));
-  [navChatBtn, navJobsBtn, navProfileBtn].forEach(el => el.classList.remove("active"));
-  
-  if (view === "chat") {
-    chatSection.classList.remove("hidden");
-    navChatBtn.classList.add("active");
-    chatFooter.style.display = "block";
-    autoScroll();
-  } else if (view === "jobs") {
-    jobsSection.classList.remove("hidden");
-    navJobsBtn.classList.add("active");
-    chatFooter.style.display = "none";
-    loadJobs();
-  } else if (view === "profile") {
-    profileSection.classList.remove("hidden");
-    navProfileBtn.classList.add("active");
-    chatFooter.style.display = "none";
-    loadProfile();
-  }
-}
-
-navChatBtn.addEventListener("click", () => switchView("chat"));
-navJobsBtn.addEventListener("click", () => switchView("jobs"));
-navProfileBtn.addEventListener("click", () => switchView("profile"));
-
-// ─── Jobs API ─────────────────────────────────────────────────────────────────
-
+// ═══════════════════════════════════════════
+// API — JOBS
+// ═══════════════════════════════════════════
 async function loadJobs() {
   try {
-    const res = await fetch(`${API_BASE}/jobs`);
+    const res  = await fetch(`${API_BASE}/jobs`);
     const jobs = await res.json();
     jobsTbody.innerHTML = "";
-    
-    if (jobs.length === 0) {
-      jobsTbody.innerHTML = `<tr><td colspan="4" style="text-align: center; color: var(--muted)">No jobs found in your tracker yet. Ask the AI agent to find some!</td></tr>`;
+    const countEl = document.getElementById("jobs-count");
+    if (countEl) countEl.textContent = `${jobs.length} JOBS TRACKED`;
+
+    if (!jobs.length) {
+      jobsTbody.innerHTML = `<tr><td colspan="5" class="table-empty">
+        No jobs tracked yet — ask the agent to find some!
+      </td></tr>`;
       return;
     }
-    
+
     for (const job of jobs) {
       const tr = document.createElement("tr");
-      
-      const link = job.source_url ? `<a href="${escapeHtml(job.source_url)}" target="_blank" style="color: #a78bfa;">Link ↗</a>` : '-';
-      
+      const link = job.source_url
+        ? `<a href="${escapeHtml(job.source_url)}" target="_blank">OPEN ↗</a>`
+        : "—";
+
+      const statusClass = (job.status || "discovered").toLowerCase();
+      const statuses = ["discovered", "applied", "interview", "selected", "rejected"];
+
+      // Build status dropdown
+      const statusOpts = statuses.map(s =>
+        `<option value="${s}" ${s === statusClass ? "selected" : ""}>${s.toUpperCase()}</option>`
+      ).join("");
+
       tr.innerHTML = `
-        <td>${escapeHtml(job.company)}</td>
+        <td>${escapeHtml(job.company || "—")}</td>
         <td>
-          <div style="font-weight: 500">${escapeHtml(job.title)}</div>
-          <div style="font-size: 12px; color: var(--muted)">${escapeHtml(job.location || 'Remote')}</div>
+          <strong>${escapeHtml(job.title || "—")}</strong><br>
+          <small>${escapeHtml(job.location || "Remote")}</small>
         </td>
-        <td><span class="status-badge">${escapeHtml(job.status)}</span></td>
+        <td>${escapeHtml(job.location || "Remote")}</td>
+        <td>
+          <select class="retro-select status-select" data-job-id="${job.id}" style="font-size:11px; padding: 2px 4px;">
+            ${statusOpts}
+          </select>
+        </td>
         <td>${link}</td>
       `;
+
+      // Wire up status change
+      const sel = tr.querySelector(".status-select");
+      if (sel) {
+        sel.addEventListener("change", async () => {
+          const newStatus = sel.value;
+          await updateJobStatus(job.id, newStatus);
+        });
+      }
+
       jobsTbody.appendChild(tr);
     }
   } catch (err) {
-    console.error("Failed to load jobs", err);
+    console.error("Load jobs failed", err);
+    jobsTbody.innerHTML = `<tr><td colspan="5" class="table-empty">Error loading jobs.</td></tr>`;
   }
 }
 
-refreshJobsBtn.addEventListener("click", loadJobs);
+async function updateJobStatus(jobId, status) {
+  try {
+    await fetch(`${API_BASE}/jobs/${jobId}/status`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ status }),
+    });
+    // Fire the correct visual animation
+    triggerStatusAnimation(status);
+    showToast("📋", `Status → ${status.toUpperCase()}`);
+  } catch (err) {
+    console.error("Status update failed", err);
+    showToast("⚠️", "Failed to update status");
+  }
+}
 
-// ─── Profile API ──────────────────────────────────────────────────────────────
-
+// ═══════════════════════════════════════════
+// API — PROFILE
+// ═══════════════════════════════════════════
 async function loadProfile() {
   try {
-    const res = await fetch(`${API_BASE}/profile`);
+    const res     = await fetch(`${API_BASE}/profile`);
     const profile = await res.json();
-    
     document.getElementById("prof-name").value = profile.name || "";
     document.getElementById("prof-email").value = profile.email || "";
     document.getElementById("prof-headline").value = profile.headline || "";
-    document.getElementById("prof-roles").value = Array.isArray(profile.desired_roles) ? profile.desired_roles.join(", ") : "";
-    document.getElementById("prof-locations").value = Array.isArray(profile.desired_locations) ? profile.desired_locations.join(", ") : "";
-  } catch (err) {
-    console.error("Failed to load profile", err);
-  }
+    document.getElementById("prof-roles").value =
+      Array.isArray(profile.desired_roles) ? profile.desired_roles.join(", ") : "";
+    document.getElementById("prof-locations").value =
+      Array.isArray(profile.desired_locations) ? profile.desired_locations.join(", ") : "";
+    const github = document.getElementById("prof-github");
+    if (github) github.value = profile.github_url || "";
+  } catch (err) { console.error("Load profile failed", err); }
 }
 
 async function saveProfile() {
-  saveProfileBtn.textContent = "Saving...";
+  saveProfileBtn.textContent = "SAVING...";
   saveProfileBtn.disabled = true;
-  
+
   const payload = {
-    name: document.getElementById("prof-name").value,
-    email: document.getElementById("prof-email").value,
-    headline: document.getElementById("prof-headline").value,
-    desired_roles: document.getElementById("prof-roles").value.split(",").map(r => r.trim()).filter(Boolean),
-    desired_locations: document.getElementById("prof-locations").value.split(",").map(r => r.trim()).filter(Boolean)
+    name:       document.getElementById("prof-name").value,
+    email:      document.getElementById("prof-email").value,
+    headline:   document.getElementById("prof-headline").value,
+    desired_roles:     document.getElementById("prof-roles").value.split(",").map(r => r.trim()).filter(Boolean),
+    desired_locations: document.getElementById("prof-locations").value.split(",").map(r => r.trim()).filter(Boolean),
   };
-  
+  const github = document.getElementById("prof-github");
+  if (github) payload.github_url = github.value;
+
   try {
     await fetch(`${API_BASE}/profile`, {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(payload)
+      body: JSON.stringify(payload),
     });
-    saveProfileBtn.textContent = "Saved ✓";
-    setTimeout(() => { saveProfileBtn.textContent = "💾 Save Changes"; }, 2000);
+    saveProfileBtn.textContent = "SAVED ✓";
+    showToast("💾", "Profile saved successfully!");
+    setTimeout(() => { saveProfileBtn.textContent = "💾 SAVE PROFILE"; }, 2000);
   } catch (err) {
-    saveProfileBtn.textContent = "Error";
-    console.error("Failed to save profile", err);
+    saveProfileBtn.textContent = "ERROR!";
+    showToast("⚠️", "Failed to save profile");
   } finally {
     saveProfileBtn.disabled = false;
   }
 }
 
-saveProfileBtn.addEventListener("click", saveProfile);
+saveProfileBtn?.addEventListener("click", saveProfile);
 
-// ─── Init ─────────────────────────────────────────────────────────────────────
-
+// ═══════════════════════════════════════════
+// INIT
+// ═══════════════════════════════════════════
 (async function init() {
-  updateEmptyState();
   await Promise.all([loadHealth(), loadModels(), loadConversations()]);
+  showToast("🤖", "CAREER.EXE loaded. Ready for deployment.");
 })();
